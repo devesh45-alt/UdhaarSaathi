@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#123d32" />
+    <meta
+      name="description"
+      content="A voice-first digital khata for India's neighbourhood shops."
+    />
+    <title>UdhaarSaathi — Your Digital Khata</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/design-system.css" />
+    <link rel="icon" type="image/svg+xml" href="/brand.svg" />
+  </head>
+  <body>
+    <div id="authRoot" aria-live="polite"></div>
+    <div class="app-shell" id="appShell" hidden>
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#dashboard"
+          ><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M7 6.5h13.5A4.5 4.5 0 0 1 25 11v14H11.5A4.5 4.5 0 0 1 7 20.5z"/><path d="M11 11h9M11 15h9M11 19h6M25 12h2v13h-2"/></svg></span
+          ><span
+            ><b>udhaar<span>saathi</span></b
+            ><small>Your digital khata</small></span
+          ></a
+        >
+        <button class="sidebar-collapse" id="sidebarCollapse" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+        <div class="shop-switch">
+          <span class="shop-avatar">A</span
+          ><span><small>YOUR SHOP</small><b id="shopLabel">Your shop</b></span
+          ><span class="chevron">⌄</span>
+        </div>
+        <div class="nav-label" data-i18n="menu">MENU</div>
+        <nav class="nav-list" aria-label="Main navigation">
+          <button class="nav-item active" data-page="dashboard" aria-label="Dashboard" title="Dashboard"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z"/></svg></span><span data-i18n="dashboard">Dashboard</span></button>
+          <button class="nav-item" data-page="customers" aria-label="Customers" title="Customers"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm10 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span data-i18n="customers">Customers</span></button>
+          <button class="nav-item" data-page="khata" aria-label="Digital Khata" title="Digital Khata"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg></span><span data-i18n="khata">Digital Khata</span></button>
+          <button class="nav-item" data-page="transactions" aria-label="Transactions" title="Transactions"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 7h15m0 0-4-4m4 4-4 4M20 17H5m0 0 4-4m-4 4 4 4"/></svg></span><span data-i18n="transactions">Transactions</span></button>
+          <button class="nav-item" data-action="voice" aria-label="Voice Assistant" title="Voice Assistant"><span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg></span><span>Voice Assistant</span></button>
+          <button class="nav-item" data-page="reminders" aria-label="Reminders" title="Reminders"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span><span>Reminders</span></button>
+          <button class="nav-item" data-page="reports" aria-label="Reports" title="Reports"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7"/></svg></span><span data-i18n="reports">Reports</span></button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="trust-card">
+            <span class="trust-icon">✦</span><b>Your records stay yours.</b>
+            <p>Private to your account on this server.</p>
+          </div>
+          <button class="nav-item" data-page="settings" aria-label="Settings" title="Settings"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg></span><span data-i18n="settings">Settings</span></button>
+          <div class="profile-mini">
+            <div class="avatar">RP</div>
+            <span
+              ><b id="ownerLabel">Shopkeeper</b
+              ><small>Shopkeeper</small></span
+            ><button class="plain-icon" data-page="settings" title="Settings">
+              ···
+            </button>
+          </div>
+        </div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <button
+            class="mobile-menu"
+            id="menuToggle"
+            aria-label="Open navigation"
+          >
+            ☰
+          </button>
+          <div class="breadcrumb">
+            <span id="shopBreadcrumb">Your shop</span><i>/</i><b id="pageName">Overview</b>
+          </div>
+          <div class="top-actions">
+            <label class="global-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="globalSearch" placeholder="Search customers" aria-label="Search customers" autocomplete="off"></label>
+            <span class="today-label" id="todayLabel"></span>
+            <button class="icon-button" id="notificationBtn" title="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><i class="notification-dot"></i></button>
+            <select class="language-select" id="topLanguage" aria-label="Choose language"><option value="en">EN</option><option value="hi">हि</option><option value="mr">मर</option></select>
+            <button class="avatar small-avatar profile-button" id="profileButton" aria-label="Open settings">RP</button>
+          </div>
+        </header>
+        <div class="content" id="content">
+          <div class="loading">
+            <span class="spinner"></span> Getting your khata ready…
+          </div>
+        </div>
+      </main>
+    </div>
+    <div id="modalRoot"></div>
+    <div id="toastRoot" class="toast-root" aria-live="polite"></div>
+    <script src="/voice-parser.js" defer></script>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
