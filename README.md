@@ -51,6 +51,16 @@ docker compose up --build
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Compose persists data in the `udhaar_data` named volume and checks `/api/health/v2`. The default port binding is loopback. Set `HOST_PORT=3100` in `.env` to use another local port. Stop with `Ctrl+C`; run `docker compose down` to remove the container while keeping data. `docker compose down -v` also removes the data volume.
 
+## Deploy on Vercel
+
+Vercel Functions use a read-only application filesystem, so this project switches to Supabase for persistence when deployed. Do not deploy with real account or ledger data until these steps are complete:
+
+1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in its SQL Editor.
+2. Import this repository in Vercel and add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the project’s server environment variables. Use the Supabase Project URL and service role key. Do not use a `NEXT_PUBLIC_` variable name, paste the service role key into browser code, or commit it.
+3. Deploy, then open `/api/health/v2` on the Vercel URL. Create a new account to confirm signup and ledger writes. Each deployment starts with an empty UdhaarSaathi store; no local account or customer data is uploaded.
+
+The server returns an error instead of falling back to temporary storage when Vercel database settings are missing. Supabase writes use revision checks to prevent concurrent function instances from silently overwriting ledger changes; a conflict asks the user to refresh and retry. Configure WhatsApp or SMS credentials separately as server-side Vercel variables only.
+
 ## Data
 
 Every account starts with an empty, isolated ledger. The app does not create sample customers, transactions, balances, or chart activity. Add your own shop profile and customer records to begin. Data lives in a JSON file; the Docker volume preserves it across container restarts. On startup, the old evaluator-only account and its sample records are removed while other account records are retained.
@@ -107,7 +117,7 @@ Provider acceptance is stored as **pending**. This prototype has no delivery-sta
 
 - Node.js built-in HTTP server, filesystem, and crypto modules.
 - Plain JavaScript, semantic HTML, and responsive CSS; no frontend build step.
-- JSON persistence, per-account REST-style API authorization, server-side validation, salted password hashing, and reversal audit records.
+- Local JSON or Vercel Supabase persistence, per-account REST-style API authorization, server-side validation, salted password hashing, and reversal audit records.
 - Speech recognition and speech synthesis are optional browser capabilities.
 
 ## GitHub publishing
