@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 27009)
-Total output lines: 1200
-
 (() => {
   "use strict";
   const $ = (s) => document.querySelector(s),
@@ -348,7 +345,98 @@ Total output lines: 1200
     const due = state.db.customers.map((c) => ({ c, balance: balances()[c.id] || 0, last: (state.db.notifications || []).find((n) => n.customerId === c.id && n.kind === "reminder") })).filter((x) => x.balance > 0).sort((a, b) => b.balance - a.balance);
     const preferences = state.db.reminderPreferences || { enabled: false, cadence: "manual" };
     const rows = due.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Select</th><th>Customer</th><th>Mobile</th><th>Outstanding</th><th>Last reminder</th><th>Eligibility</th><th></th></tr></thead><tbody>${due.map(({ c, balance, last }) => { const eligible = !!c.phone && !!c.phoneVerified && !!c.notificationConsent && !!preferences.enabled; const why = !c.phone ? "Add a mobile number" : !c.phoneVerified ? "Number not checked" : !c.notificationConsent ? "Consent not recorded" : !preferences.enabled ? "Enable reminder workflow" : "Consent + number checked"; return `<tr><td><input type="checkbox" class="reminder-select" value="${c.id}" ${eligible ? "" : "disabled"} aria-label="Select ${esc(c.name)}"></td><td><button class="person-link" data-action="profile" data-id="${c.id}">${esc(c.name)}</button></td><td>${esc(c.phone || "—")}</td><td><b>${money(balance)}</b></td><td>${last ? dateTime(last.createdAt) : "Never"}</td><td><span class="badge ${eligible ? "badge-success" : "badge-muted"}">${why}</span></td><td>${eligible ? `<button class="btn small primary" data-action="remind" data-id="${c.id}">Review reminder</button>` : `<button class="btn small" data-action="edit-customer" data-id="${c.id}">Update customer</button>`}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty-state">No customers currently have an outstanding balance.</div>`;
-    return `${heading("CUSTOMER CARE", "Reminders", "Review outstanding balances and prepare a message only when you choose to.", `<button class="btn primary" id="reviewSelectedReminders">Review selected</button>`)}<section class="panel reminder-preferences"><div><h2>Reminder preferences</h2><p>Cadence is a manual planning preference. It never schedules or sends messages automatically.</p></div><label class="preference-toggle"><input id="remindersEnabled" type="checkbox" ${preferences.enabled ? "checked" : ""}> Enable reminder workflow</label><label>Suggested cadence <select id="reminderCadence"><option value="manual" ${preferences.cadence === "manual" ? "selected" : ""}>Manual only</option><option value="weekly" ${preferences.cadence === "weekly" ? "selected" : ""}>Weekly review</option><option value="monthly" ${preferences.cadence === "monthly" ? "selected" : ""}>Monthly review</option></select></label></section><section class="panel"><div class="panel-head"><div><h…2009 tokens truncated…age === (state.page === "customer-profile" ? "customers" : state.page);
+    return `${heading("CUSTOMER CARE", "Reminders", "Review outstanding balances and prepare a message only when you choose to.", `<button class="btn primary" id="reviewSelectedReminders">Review selected</button>`)}<section class="panel reminder-preferences"><div><h2>Reminder preferences</h2><p>Cadence is a manual planning preference. It never schedules or sends messages automatically.</p></div><label class="preference-toggle"><input id="remindersEnabled" type="checkbox" ${preferences.enabled ? "checked" : ""}> Enable reminder workflow</label><label>Suggested cadence <select id="reminderCadence"><option value="manual" ${preferences.cadence === "manual" ? "selected" : ""}>Manual only</option><option value="weekly" ${preferences.cadence === "weekly" ? "selected" : ""}>Weekly review</option><option value="monthly" ${preferences.cadence === "monthly" ? "selected" : ""}>Monthly review</option></select></label></section><section class="panel"><div class="panel-head"><div><h2>Customers with balances</h2><p>Only customers with recorded consent and a checked number can receive a notification.</p></div><span>${due.length} customers</span></div>${rows}</section><section class="panel"><div class="panel-head"><div><h2>Notification history</h2><p>Provider acceptance is not proof of delivery.</p></div></div>${notificationHistoryRows()}</section>`;
+  }
+  async function openNotificationPreview(customerId, kind = "reminder", transactionId = "", retryId = "") {
+    try {
+      const context = await api("/api/notifications/preview", { method: "POST", body: JSON.stringify({ customerId, kind, transactionId }) });
+      const retryItem = retryId ? (state.db.notifications || []).find((n) => n.id === retryId) : null;
+      const allowed = context.eligible;
+      const waConfigured = context.providers.whatsapp;
+      const smsConfigured = context.providers.sms;
+      const blockReason = !context.customer.phone ? "Add a mobile number" : !context.customer.phoneVerified ? "Check the mobile number with the customer" : !context.customer.notificationConsent ? "Record the customer’s notification consent" : !context.reminderEnabled && kind === "reminder" ? "Enable the reminder workflow in Reminders" : "";
+      const waButton = !retryItem || retryItem.channel === "whatsapp" ? `<button class="btn primary" id="prepareWhatsApp">${waConfigured ? "Send WhatsApp template" : "Review in WhatsApp"}</button>` : "";
+      const smsButton = !retryItem || retryItem.channel === "sms" ? `<button class="btn" id="prepareSms">${smsConfigured ? "Send SMS" : "Preview SMS"}</button>` : "";
+      modal(`<button class="close-modal" aria-label="Close">×</button><div class="eyebrow">MESSAGE REVIEW</div><h2>${kind === "reminder" ? "Review payment reminder" : "Review transaction update"}</h2><p>To ${esc(context.customer.name)} · ${esc(context.customer.phone || "No mobile number")}</p>${waConfigured ? `<pre class="notification-preview">${esc(context.message)}</pre>` : `<label class="field"><span>Message · edit before opening WhatsApp</span><textarea id="notificationMessage" rows="7" maxlength="2000">${esc(context.message)}</textarea></label>`}${allowed ? `<div class="settings-note">Consent and number check are recorded. ${waConfigured ? "The approved WhatsApp template will be submitted to the configured provider." : "WhatsApp API is not configured. This opens a draft only; review the recipient and tap Send in WhatsApp."} SMS: ${smsConfigured ? "configured" : "preview only"}.</div>` : `<div class="auth-message">${blockReason} before preparing this notification.</div>`}<div class="modal-actions" id="notificationActions"><button type="button" class="btn" data-close>Cancel</button>${allowed ? `${smsButton}${waButton}` : ""}</div>`, "notification-modal");
+      const send = async (channel) => {
+        const fallback = channel === "whatsapp" && !waConfigured;
+        const popup = fallback ? window.open("about:blank", "_blank") : null;
+        const btn = channel === "whatsapp" ? $("#prepareWhatsApp") : $("#prepareSms");
+        if (btn) { btn.disabled = true; btn.textContent = "Preparing…"; }
+        try {
+          const result = retryId
+            ? await api(`/api/notifications/${retryId}/retry`, { method: "POST", body: JSON.stringify({ authorized: true, requestId: crypto.randomUUID() }) })
+            : await api("/api/notifications/send", { method: "POST", body: JSON.stringify({ authorized: true, customerId, kind, transactionId, channel, message: channel === "whatsapp" && !waConfigured ? $("#notificationMessage")?.value : undefined, requestId: crypto.randomUUID() }) });
+          if (result.shareUrl && popup) popup.location = result.shareUrl;
+          else if (popup) popup.close();
+          await refresh();
+          if (result.shareUrl && !popup) {
+            const actions = $("#notificationActions");
+            if (actions) actions.innerHTML = `<button type="button" class="btn" data-close>Cancel</button><a class="btn primary" href="${esc(result.shareUrl)}" target="_blank" rel="noopener">Open WhatsApp</a>`;
+            toast("Draft prepared, but the browser blocked the new tab. Use Open WhatsApp, then tap Send.", "error");
+            return;
+          }
+          closeModal();
+          if (result.status === "failed") toast(`Message failed: ${result.error}`, "error");
+          else if (result.status === "pending") toast("Provider accepted the request. Delivery is still pending.");
+          else if (result.status === "prepared") toast("WhatsApp draft opened. Review the recipient and tap Send in WhatsApp.");
+          else toast("SMS preview recorded. No SMS was sent.");
+          if (state.page === "reminders") render();
+        } catch (error) {
+          if (popup) popup.close();
+          if (btn) { btn.disabled = false; btn.textContent = channel === "whatsapp" ? (waConfigured ? "Send WhatsApp template" : "Review in WhatsApp") : (smsConfigured ? "Send SMS" : "Preview SMS"); }
+          errorInModal(error.message);
+        }
+      };
+      if (allowed) { if ($("#prepareWhatsApp")) $("#prepareWhatsApp").onclick = () => send("whatsapp"); if ($("#prepareSms")) $("#prepareSms").onclick = () => send("sms"); }
+    } catch (error) { toast(error.message, "error"); }
+  }
+  async function reviewSelectedReminders() {
+    const selected = $$(".reminder-select:checked").map((el) => el.value);
+    if (!selected.length) return toast("Select at least one eligible customer.", "error");
+    const customers = selected.map(cust).filter(Boolean);
+    modal(`<button class="close-modal" aria-label="Close">×</button><div class="eyebrow">BATCH REVIEW</div><h2>Review ${customers.length} reminders</h2><p>Each customer has consented and their number has been checked. The confirmed action will prepare one WhatsApp message per customer.</p><div class="pending-list">${customers.map((c) => `<div class="pending-row"><span class="pending-name">${esc(c.name)}</span><b>${money(balances()[c.id] || 0)}</b></div>`).join("")}</div><div class="modal-actions"><button class="btn" data-close>Cancel</button><button class="btn primary" id="confirmBatchReminders">Prepare selected reminders</button></div>`);
+    $("#confirmBatchReminders").onclick = async () => {
+      const button = $("#confirmBatchReminders"); button.disabled = true; button.textContent = "Preparing…";
+      const results = [];
+      for (const c of customers) {
+        try { results.push(await api("/api/notifications/send", { method: "POST", body: JSON.stringify({ authorized: true, customerId: c.id, kind: "reminder", channel: "whatsapp", requestId: crypto.randomUUID() }) })); }
+        catch (e) { results.push({ status: "failed", error: e.message }); }
+      }
+      closeModal(); await refresh(); render();
+      const accepted = results.filter((r) => ["pending", "prepared"].includes(r.status)).length;
+      toast(`${accepted} of ${results.length} reminders accepted or prepared. Check notification history for exact statuses.`);
+    };
+  }
+  function render() {
+    if (!state.db) return;
+    const pages = {
+      dashboard,
+      customers: customersPage,
+      khata: khataPage,
+      transactions: transactionsPage,
+      reports: reportsPage,
+      reminders: remindersPage,
+      settings: settingsPage,
+      "customer-profile": customerProfilePage,
+    };
+    const names = {
+      dashboard: tr("dashboard"),
+      customers: tr("customers"),
+      khata: tr("khata"),
+      transactions: tr("transactions"),
+      reports: tr("reports"),
+      reminders: "Reminders",
+      settings: tr("settings"),
+      "customer-profile": cust(state.customerId)?.name || tr("customers"),
+    };
+    $("#content").innerHTML = (pages[state.page] || dashboard)();
+    $("#pageName").textContent = names[state.page];
+    $("#topLanguage").value = state.db.shop.language || "en";
+    $("#globalSearch").placeholder = tr("search");
+    $$('[data-i18n]').forEach((el) => { el.textContent = tr(el.dataset.i18n); });
+    $$(".nav-item[data-page]").forEach((b) => {
+      const active = b.dataset.page === (state.page === "customer-profile" ? "customers" : state.page);
       b.classList.toggle("active", active);
       if (active) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
@@ -1110,3 +1198,4 @@ Total output lines: 1200
   }).format(new Date());
   startApp();
 })();
+
