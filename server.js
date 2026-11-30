@@ -20,6 +20,9 @@ const { providerConfig, buildMessage, sendWhatsAppTemplate, sendMsg91Sms } = req
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "127.0.0.1";
 const DATA_FILE = path.resolve(process.env.DATA_FILE || "./data/store.json");
+const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const SUPABASE_STORE_URL = SUPABASE_URL ? SUPABASE_URL + "/rest/v1/udhaarsaathi_store" : "";
 const PUBLIC = path.join(__dirname, "public");
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -90,6 +93,63 @@ function save(db, file = DATA_FILE) {
   const temp = file + ".tmp";
   fs.writeFileSync(temp, JSON.stringify(db, null, 2), { mode: 0o600 });
   fs.renameSync(temp, file);
+}
+class StoreUnavailableError extends Error {
+  constructor(message = "Persistent storage is unavailable. Please try again.") { super(message); this.status = 503; }
+}
+class StoreConflictError extends Error {
+  constructor() { super("The ledger changed in another request. Refresh and retry."); this.status = 409; }
+}
+function usesSupabase(file) {
+  if (file !== DATA_FILE) return false;
+  if (process.env.VERCEL && (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY)) {
+    throw new StoreUnavailableError("Persistent database is not configured.");
+  }
+  return !!(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+}
+function supabaseHeaders(extra = {}) {
+  return { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: "Bearer " + SUPABASE_SERVICE_ROLE_KEY, "Content-Type": "application/json", ...extra };
+}
+async function supabaseRequest(url, options) {
+  let response;
+  try { response = await fetch(url, options); }
+  catch { throw new StoreUnavailableError(); }
+  if (!response.ok) throw new StoreUnavailableError("Persistent database request failed.");
+  return response;
+}
+async function loadStore(file = DATA_FILE) {
+  if (!usesSupabase(file)) return { db: load(file), revision: null };
+  const response = await supabaseRequest(SUPABASE_STORE_URL + "?id=eq.primary&select=revision,data", { headers: supabaseHeaders({ Accept: "application/json" }) });
+  let rows = await response.json();
+  if (!Array.isArray(rows)) throw new StoreUnavailableError();
+  if (!rows.length) {
+    await supabaseRequest(SUPABASE_STORE_URL + "?on_conflict=id", {
+      method: "POST",
+      headers: supabaseHeaders({ Prefer: "resolution=ignore-duplicates,return=minimal" }),
+      body: JSON.stringify({ id: "primary", revision: 0, data: createEmptyStore() }),
+    });
+    const initialized = await supabaseRequest(SUPABASE_STORE_URL + "?id=eq.primary&select=revision,data", { headers: supabaseHeaders({ Accept: "application/json" }) });
+    rows = await initialized.json();
+  }
+  const row = rows[0];
+  if (!row || !Number.isInteger(Number(row.revision)) || !row.data) throw new StoreUnavailableError();
+  const db = normalizeStore(row.data);
+  const revision = Number(row.revision);
+  if (JSON.stringify(db) !== JSON.stringify(row.data)) return { db, revision: await saveStore(db, file, revision) };
+  return { db, revision };
+}
+async function saveStore(db, file = DATA_FILE, revision = null) {
+  if (!usesSupabase(file)) { save(db, file); return revision; }
+  if (!Number.isInteger(revision)) throw new StoreUnavailableError();
+  const response = await supabaseRequest(SUPABASE_STORE_URL + "?id=eq.primary&revision=eq." + revision, {
+    method: "PATCH",
+    headers: supabaseHeaders({ Prefer: "return=representation" }),
+    body: JSON.stringify({ revision: revision + 1, data: db, updated_at: new Date().toISOString() }),
+  });
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new StoreUnavailableError();
+  if (!rows.length) throw new StoreConflictError();
+  return revision + 1;
 }
 function totals(db) {
   const balances = {};
@@ -204,7 +264,9 @@ function appServer(storePath = DATA_FILE) {
         writeQueue = new Promise((resolve) => { releaseWrite = resolve; });
         await previousWrite;
       }
-      const db = load(storePath);
+      const stored = await loadStore(storePath);
+      const db = stored.db;
+      let revision = stored.revision;
       if (pathname === "/api/health" || pathname === "/api/health/v2") return send(res, 200, { ok: true, version: 2 });
 
       if (pathname === "/api/auth/signup" && req.method === "POST") {
@@ -222,7 +284,7 @@ function appServer(storePath = DATA_FILE) {
         db.shops[account.id] = emptyShop(account);
         db.shops[account.id].shop.name = String(b.shopName || "").trim().slice(0, 80);
         const session = createSession(db, account, true);
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 201, { account: publicAccount(account), shop: db.shops[account.id].shop, onboardingComplete: false }, { "Set-Cookie": jsonCookie(session.token, session.maxAge) });
       }
       if (pathname === "/api/auth/login" && req.method === "POST") {
@@ -234,7 +296,7 @@ function appServer(storePath = DATA_FILE) {
         const valid = account && candidate.length === account.passwordHash.length && crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(account.passwordHash));
         if (!valid) return send(res, 401, { error: "Email or password is incorrect." });
         const session = createSession(db, account, !!b.remember);
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 200, { account: publicAccount(account), shop: db.shops[account.id].shop, onboardingComplete: !!db.shops[account.id].onboardingComplete }, { "Set-Cookie": jsonCookie(session.token, session.maxAge) });
       }
       if (pathname === "/api/auth/forgot" && req.method === "POST") {
@@ -245,7 +307,7 @@ function appServer(storePath = DATA_FILE) {
         const token = cookieValue(req, "udhaarsaathi_session");
         const tokenHash = token ? crypto.createHash("sha256").update(token).digest("hex") : "";
         db.sessions = db.sessions.filter((s) => s.tokenHash !== tokenHash);
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 200, { ok: true }, { "Set-Cookie": clearCookie() });
       }
       const auth = getSession(req, db);
@@ -264,7 +326,7 @@ function appServer(storePath = DATA_FILE) {
           if (customer.notificationConsent === undefined) customer.notificationConsent = false;
           if (customer.phoneVerified === undefined) customer.phoneVerified = false;
         }
-        if (changed) save(db, storePath);
+        if (changed) revision = await saveStore(db, storePath, revision);
       }
 
       if (pathname === "/api/onboarding" && req.method === "POST") {
@@ -273,7 +335,7 @@ function appServer(storePath = DATA_FILE) {
         if (shopName.length < 2) return send(res, 400, { error: "Enter your shop name to continue." });
         cleanProfile({ shopName, type: b.shopType || b.type, language: b.language, mobile: b.mobile || b.phone, address: b.address }, auth.account, shop);
         shop.onboardingComplete = true;
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 200, { account: publicAccount(auth.account), shop: shop.shop, onboardingComplete: true });
       }
       if (pathname === "/api/state" && req.method === "GET")
@@ -284,7 +346,7 @@ function appServer(storePath = DATA_FILE) {
         const b = await body(req);
         const cadence = ["manual", "weekly", "monthly"].includes(b.cadence) ? b.cadence : "manual";
         shop.reminderPreferences = { enabled: !!b.enabled, cadence };
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 200, shop.reminderPreferences);
       }
       if (pathname === "/api/notifications/preview" && req.method === "POST") {
@@ -331,7 +393,7 @@ function appServer(storePath = DATA_FILE) {
         }
         const notification = { id: crypto.randomUUID(), requestId, customerId: customer.id, transactionId: context.transactionId, kind: context.kind, channel, phone: customer.phone, message, amount: context.amount, previousBalance: context.previousBalance, balance: context.balance, status: result.status, provider: result.provider, providerMessageId: result.providerMessageId || "", providerResponse: result.providerResponse || null, error: result.error || "", shareUrl: result.shareUrl || "", createdAt: new Date().toISOString(), ...(b.retryOf ? { retryOf: String(b.retryOf).slice(0, 80) } : {}) };
         shop.notifications.unshift(notification);
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 200, notification);
       }
       const retryNotification = pathname.match(/^\/api\/notifications\/([^/]+)\/retry$/);
@@ -362,13 +424,13 @@ function appServer(storePath = DATA_FILE) {
         }
         const notification = { ...original, ...result, id: crypto.randomUUID(), requestId: retryRequestId || crypto.randomUUID(), providerMessageId: result.providerMessageId || "", providerResponse: result.providerResponse || null, error: result.error || "", shareUrl: result.shareUrl || "", message: context.message, amount: context.amount, previousBalance: context.previousBalance, balance: context.balance, createdAt: new Date().toISOString(), retryOf: original.id };
         shop.notifications.unshift(notification);
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 200, notification);
       }
       if (pathname === "/api/settings" && req.method === "PUT") {
         const b = await body(req);
         cleanProfile(b, auth.account, shop);
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 200, { account: publicAccount(auth.account), shop: shop.shop });
       }
       if (pathname === "/api/customers" && req.method === "POST") {
@@ -383,7 +445,7 @@ function appServer(storePath = DATA_FILE) {
         const customer = { id: crypto.randomUUID(), name: name.slice(0, 80), phone, address: String(b.address || "").trim().slice(0, 160), notes: String(b.notes || "").trim().slice(0, 500), notificationConsent: b.notificationConsent === true, phoneVerified: b.phoneVerified === true, createdAt: new Date().toISOString() };
         shop.customers.unshift(customer);
         if (openingBalance > 0) shop.transactions.unshift({ id: crypto.randomUUID(), customerId: customer.id, amount: Math.round(openingBalance * 100) / 100, type: "credit", description: "Opening balance", method: "manual", createdAt: new Date().toISOString() });
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 201, customer);
       }
       const customerMatch = pathname.match(/^\/api\/customers\/([^/]+)$/);
@@ -403,7 +465,7 @@ function appServer(storePath = DATA_FILE) {
         customer.notes = String(b.notes || "").trim().slice(0, 500);
         customer.notificationConsent = !phoneChanged && b.notificationConsent === true;
         customer.phoneVerified = !phoneChanged && b.phoneVerified === true;
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 200, customer);
       }
       if (customerMatch && req.method === "DELETE") {
@@ -412,7 +474,7 @@ function appServer(storePath = DATA_FILE) {
         const balance = totals(shop)[customer.id] || 0;
         if (balance > 0) return send(res, 409, { error: "This customer still has an outstanding balance. Record or reverse it before removing them." });
         customer.archivedAt = new Date().toISOString();
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 200, { ok: true });
       }
       if (pathname === "/api/transactions" && req.method === "POST") {
@@ -428,7 +490,7 @@ function appServer(storePath = DATA_FILE) {
         if (b.type === "repayment" && rounded > existing) return send(res, 400, { error: "Repayment exceeds the outstanding balance of ₹" + existing.toLocaleString("en-IN") + "." });
         const tx = { id: crypto.randomUUID(), customerId: customer.id, amount: rounded, type: b.type, description: String(b.description || "").trim().slice(0, 160) || (b.type === "credit" ? "Credit given" : "Repayment received"), method: b.method === "voice" ? "voice" : "manual", createdAt: new Date().toISOString(), ...(typeof b.requestId === "string" ? { requestId: b.requestId.slice(0, 80) } : {}) };
         shop.transactions.unshift(tx);
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 201, tx);
       }
       const reverse = pathname.match(/^\/api\/transactions\/([^/]+)\/reverse$/);
@@ -441,7 +503,7 @@ function appServer(storePath = DATA_FILE) {
         const reversal = { id: crypto.randomUUID(), customerId: original.customerId, amount: original.amount, type: original.type === "credit" ? "repayment" : "credit", description: "Reversal of " + original.id, method: "manual", createdAt: new Date().toISOString(), reversalOf: original.id };
         shop.transactions.unshift(reversal);
         shop.audit.unshift({ id: crypto.randomUUID(), originalId: original.id, reversalId: reversal.id, createdAt: reversal.createdAt });
-        save(db, storePath);
+        revision = await saveStore(db, storePath, revision);
         return send(res, 201, reversal);
       }
       if (pathname.startsWith("/api/")) return send(res, 404, { error: "API route not found." });
@@ -454,7 +516,7 @@ function appServer(storePath = DATA_FILE) {
         res.end(content);
       });
     } catch (err) {
-      send(res, 400, { error: err.message || "Something went wrong." });
+      send(res, err.status || 400, { error: err.message || "Something went wrong." });
     } finally {
       releaseWrite?.();
     }
