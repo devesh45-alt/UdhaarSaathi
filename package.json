@@ -1,0 +1,13 @@
+{
+  "name": "udhaarsaathi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A multilingual digital khata for India's neighborhood shops",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
